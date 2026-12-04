@@ -1,37 +1,91 @@
-name: Build and Deploy
+name: CI/CD Pipeline
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
-  deploy:
+
+  # ── 1. Lint ────────────────────────────────────────────────────────────────
+  lint:
+    name: Lint (flake8)
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
 
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-      - name: Login Docker Hub
+      - name: Install flake8
+        run: pip install flake8
+
+      - name: Run flake8
+        run: flake8 FlaskWebProject1/ --max-line-length=120 --exclude=FlaskWebProject1/static
+
+  # ── 2. Test ────────────────────────────────────────────────────────────────
+  test:
+    name: Test (pytest + coverage)
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest-cov
+
+      - name: Run tests with coverage
+        run: |
+          PYTHONPATH=. pytest FlaskWebProject1/tests/ -v \
+            --cov=FlaskWebProject1 \
+            --cov-report=term-missing \
+            --cov-fail-under=70
+
+  # ── 3. Build & Push ────────────────────────────────────────────────────────
+  # Only runs on push to main (not on pull requests)
+  build:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build Image
-        run: |
-          docker build \
-            -t ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:${{ github.sha }} \
-            -t ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:latest .
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:${{ github.sha }}
+            ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:latest
 
-      - name: Push Image
-        run: |
-          docker push ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:${{ github.sha }}
-          docker push ${{ secrets.DOCKER_USERNAME }}/devops-flask-app:latest
+  # ── 4. Deploy ──────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to Azure VM (rolling)
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
-      - name: Deploy to Azure VM
+    steps:
+      - name: Deploy flask-app-1 (new image)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VM_HOST }}
@@ -44,6 +98,68 @@ jobs:
             export APP2_IMAGE_TAG=latest
             docker compose pull flask-app-1
             docker compose up -d --no-deps flask-app-1
-            echo " flask-app-1 updated to ${{ github.sha }}"
-            echo " flask-app-2 unchanged (still :latest)"
+            echo "✅ flask-app-1 updated → ${{ github.sha }}"
+
+      - name: Health check flask-app-1
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            for i in $(seq 1 10); do
+              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/health)
+              if [ "$STATUS" = "200" ]; then
+                echo "✅ flask-app-1 healthy (attempt $i)"
+                exit 0
+              fi
+              echo "⏳ Waiting for flask-app-1... attempt $i (got $STATUS)"
+              sleep 5
+            done
+            echo "❌ flask-app-1 health check failed — rolling back"
+            docker compose up -d --no-deps flask-app-1
+            exit 1
+
+      - name: Deploy flask-app-2 (new image)
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            cd ~/Devops
+            export APP1_IMAGE_TAG=${{ github.sha }}
+            export APP2_IMAGE_TAG=${{ github.sha }}
+            docker compose pull flask-app-2
+            docker compose up -d --no-deps flask-app-2
+            echo "✅ flask-app-2 updated → ${{ github.sha }}"
+
+      - name: Health check flask-app-2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            for i in $(seq 1 10); do
+              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8002/health)
+              if [ "$STATUS" = "200" ]; then
+                echo "✅ flask-app-2 healthy (attempt $i)"
+                exit 0
+              fi
+              echo "⏳ Waiting for flask-app-2... attempt $i (got $STATUS)"
+              sleep 5
+            done
+            echo "❌ flask-app-2 health check failed — rolling back"
+            docker compose up -d --no-deps flask-app-2
+            exit 1
+
+      - name: Deployment summary
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            echo "🚀 Deployment complete — both instances running ${{ github.sha }}"
             docker compose ps

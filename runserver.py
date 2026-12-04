@@ -1,12 +1,11 @@
-
+import os
 from FlaskWebProject1.app import app
-from datetime import datetime 
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8080)
+if __name__ == "__main__":
+    host = os.environ.get("SERVER_HOST", "0.0.0.0")
     try:
-        PORT = int(environ.get('SERVER_PORT', '8080'))
+        port = int(os.environ.get("SERVER_PORT", "8080"))
     except ValueError:
-        PORT = 8080
+        port = 8080
 
-    app.run(host=HOST, port=PORT)
+    app.run(host=host, port=port)

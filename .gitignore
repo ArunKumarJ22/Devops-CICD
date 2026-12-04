@@ -169,3 +169,25 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Terraform — never commit state or real variable values
+*.tfstate
+*.tfstate.backup
+*.tfstate.lock.info
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Editor backups
+*.save
+*.swp
+*.bak
+
+# Environment secrets — never commit these
+.env
+.env.*
+!.env.example

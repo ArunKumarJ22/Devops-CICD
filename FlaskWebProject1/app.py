@@ -7,29 +7,37 @@ from datetime import datetime
 app = Flask(__name__)
 
 INSTANCE = os.environ.get("INSTANCE_NAME", "flask-app")
-VERSION  = os.environ.get("APP_VERSION", "1.0")
+VERSION = os.environ.get("APP_VERSION", "1.0")
 
 # --- Logic from code1.py ---
+
+
 def add(a, b):
     return a + b
+
 
 def subtract(a, b):
     return a - b
 
 # --- Logic from helpers2.py ---
+
+
 def getData():
     data = ["apple", "banana", "cherry"]
     return data[random.randint(0, len(data) - 1)]
 
+
 def getData2():
     data = ["dog", "cat", "mouse"]
     return data[random.randint(0, len(data) - 1)]
+
 
 def getData3():
     data = ["red", "green", "blue"]
     return data[random.randint(0, len(data) - 1)]
 
 # --- Routes ---
+
 
 @app.route("/")
 def home():
@@ -219,6 +227,7 @@ def home():
       <div class="divider"></div>
 
       <nav>
+        <a href="/health">/health</a>
         <a href="/hello/Arun">/hello/Arun</a>
         <a href="/add/5/3">/add/5/3</a>
         <a href="/data">/data</a>
@@ -235,13 +244,16 @@ def home():
 </html>
 """
 
+
 @app.route("/hello/<name>")
 def hello(name):
     return jsonify(message=f"Hello, {name}!", data=getData())
 
+
 @app.route("/add/<int:a>/<int:b>")
 def add_route(a, b):
     return jsonify(result=add(a, b))
+
 
 @app.route("/data")
 def data_route():
@@ -252,13 +264,15 @@ def data_route():
     )
 
 # --- MySQL Time Endpoint ---
+
+
 @app.route("/mysql-time")
 def mysql_time():
     try:
         conn = pymysql.connect(
             host=os.environ.get("MYSQL_HOST", "mysql"),
             user=os.environ.get("MYSQL_USER", "root"),
-            password=os.environ.get("MYSQL_PASSWORD", "root123"),
+            password=os.environ.get("MYSQL_PASSWORD", ""),
             database=os.environ.get("MYSQL_DB", "mysql"),
             connect_timeout=5
         )
@@ -270,10 +284,20 @@ def mysql_time():
     except Exception as e:
         return jsonify(error=str(e), status="MySQL not reachable"), 500
 
+# --- Health check endpoint (used by Docker Compose + monitoring) ---
+
+
+@app.route("/health")
+def health():
+    return jsonify(status="ok", instance=INSTANCE, version=VERSION), 200
+
 # --- Version / Instance identity endpoint (used for load-balancing demo) ---
+
+
 @app.route("/version")
 def version():
     return jsonify(instance=INSTANCE, version=VERSION)
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8000)
