@@ -2,6 +2,7 @@ import pytest
 from FlaskWebProject1.app import app
 from FlaskWebProject1 import views
 
+
 @pytest.fixture
 def client():
     """Set up the Flask test client."""
@@ -137,7 +138,7 @@ def test_mysql_time_returns_json(client):
 # ── 404 ───────────────────────────────────────────────────────────────────────
 
 
-def test_nonexistent_route_returns_404(client): 
+def test_nonexistent_route_returns_404(client):
     assert client.get("/nonexistent").status_code == 404
 
 # --- /db (Database connectivity endpoint) ---
