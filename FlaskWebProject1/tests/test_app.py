@@ -1,6 +1,6 @@
 import pytest
 from FlaskWebProject1.app import app
-
+from FlaskWebProject1 import views
 
 @pytest.fixture
 def client():
@@ -138,3 +138,53 @@ def test_mysql_time_returns_json(client):
 
 def test_nonexistent_route_returns_404(client):
     assert client.get("/nonexistent").status_code == 404
+
+# --- /db (Database connectivity endpoint) ---
+
+def test_db_returns_success_when_connected(client, monkeypatch):
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            pass
+
+        def execute(self, query):
+            assert query == "SELECT NOW();"
+
+        def fetchone(self):
+            return ("2026-12-04 12:00:00",)
+
+    class FakeConnection:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        views.pymysql,
+        "connect",
+        lambda **kwargs: FakeConnection()
+    )
+
+    response = client.get("/db")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "connected"
+    assert data["mysql_time"] == "2026-12-04 12:00:00"
+
+
+def test_db_returns_500_when_database_unavailable(client, monkeypatch):
+    def mock_connect(**kwargs):
+        raise Exception("Database unavailable")
+
+    monkeypatch.setattr(views.pymysql, "connect", mock_connect)
+
+    response = client.get("/db")
+
+    assert response.status_code == 500
+    data = response.get_json()
+    assert data["status"] == "MySQL not reachable"
+    assert "Database unavailable" in data["error"]
