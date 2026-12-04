@@ -136,6 +136,7 @@ def test_mysql_time_returns_json(client):
 
 # ── 404 ───────────────────────────────────────────────────────────────────────
 
+
 def test_nonexistent_route_returns_404(client):
     assert client.get("/nonexistent").status_code == 404
 
