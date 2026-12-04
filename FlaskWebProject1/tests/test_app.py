@@ -137,10 +137,11 @@ def test_mysql_time_returns_json(client):
 # ── 404 ───────────────────────────────────────────────────────────────────────
 
 
-def test_nonexistent_route_returns_404(client):
+def test_nonexistent_route_returns_404(client): 
     assert client.get("/nonexistent").status_code == 404
 
 # --- /db (Database connectivity endpoint) ---
+
 
 def test_db_returns_success_when_connected(client, monkeypatch):
     class FakeCursor:
